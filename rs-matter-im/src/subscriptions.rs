@@ -20,14 +20,12 @@ use core::num::NonZeroU8;
 
 use crate::basic_info::SUBSCRIPTION_BUFFER_SIZE;
 use crate::dm::DeviceLoad;
-#[cfg(feature = "persistent-subscriptions")]
-use crate::error::Error;
 use crate::fabric::MAX_FABRICS;
 #[cfg(feature = "persistent-subscriptions")]
 use crate::persist::{load_logged, KvBlobStore, PersistError, PERSISTENT_SUBSCRIPTIONS_START};
 use crate::tlv::TLVElement;
 #[cfg(feature = "persistent-subscriptions")]
-use crate::tlv::{FromTLV, OctetStr, Octets, TLVTag, ToTLV};
+use crate::tlv::{FromTLV, OctetStr, Octets, TLVTag, TlvError, ToTLV};
 use crate::utils::init::{init, Init};
 use crate::utils::storage::pooled::{Buffers, PooledBuffer, PooledBuffers};
 use crate::utils::storage::Vec;
@@ -704,7 +702,7 @@ impl<const N: usize> Subscriptions<N> {
         buffers: &SubscriptionsBuffers<'a, N>,
         mut kv: S,
         buf: &mut [u8],
-    ) -> Result<(), Error>
+    ) -> Result<(), PersistError>
     where
         S: KvBlobStore,
     {
@@ -782,10 +780,10 @@ impl<const N: usize> Subscriptions<N> {
         now: Instant,
         event_numbers_watermark: EventNumber,
         max_int_secs: F,
-    ) -> Result<(), Error>
+    ) -> Result<(), PersistError>
     where
         S: KvBlobStore,
-        F: Fn(&[u8]) -> Result<u16, Error>,
+        F: Fn(&[u8]) -> Result<u16, TlvError>,
     {
         // Force the slot-range assertion to be evaluated.
         let () = Self::SLOTS_FIT;
@@ -868,7 +866,7 @@ impl<const N: usize> Subscriptions<N> {
     /// Remove every persisted subscription record from `kv`.
     ///
     /// Used on a factory reset, and to clear the range before it is re-hydrated.
-    pub(crate) fn reset_persist<S>(&self, mut kv: S, buf: &mut [u8]) -> Result<(), Error>
+    pub(crate) fn reset_persist<S>(&self, mut kv: S, buf: &mut [u8]) -> Result<(), PersistError>
     where
         S: KvBlobStore,
     {
@@ -882,7 +880,7 @@ impl<const N: usize> Subscriptions<N> {
             result = result.and(kv.remove(key, buf));
         }
 
-        Ok(result?)
+        result
     }
 }
 
@@ -4931,7 +4929,7 @@ mod tests {
         }
 
         /// A `load_persist` grant of `max_int` seconds to every request.
-        fn granted(max_int: u16) -> impl Fn(&[u8]) -> Result<u16, Error> {
+        fn granted(max_int: u16) -> impl Fn(&[u8]) -> Result<u16, TlvError> {
             move |_| Ok(max_int)
         }
 
@@ -4993,7 +4991,7 @@ mod tests {
             fn reload(
                 kv: &mut MemKv,
                 now: Instant,
-                max_int_secs: impl Fn(&[u8]) -> Result<u16, Error>,
+                max_int_secs: impl Fn(&[u8]) -> Result<u16, TlvError>,
             ) -> bool {
                 let subs: Subscriptions<4> = Subscriptions::new();
                 let subs_bufs: SubscriptionsBuffers<4> = SubscriptionsBuffers::new();
@@ -5005,7 +5003,7 @@ mod tests {
                 subs.has_subscription_for(fab(1), 0xAABB)
             }
 
-            let unreadable = |_: &[u8]| Err(crate::error::ErrorCode::Invalid.into());
+            let unreadable = |_: &[u8]| Err(crate::tlv::TlvErrorCode::Malformed.into());
 
             assert!(!reload(&mut kv, now, granted(120)));
             assert!(!reload(&mut kv, now, unreadable));

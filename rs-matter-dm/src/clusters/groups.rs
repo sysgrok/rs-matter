@@ -139,9 +139,7 @@ impl GroupsHandler<'_> {
     fn notify_aux(&self, ctx: &impl InvokeContext, fab_idx: core::num::NonZeroU8) {
         let peer_node_id = self.peer_node_id(ctx);
 
-        if let Err(e) = notify_auxiliary_access_updated(ctx, peer_node_id, fab_idx) {
-            warn!("Failed to notify the auxiliary ACL change: {:?}", e);
-        }
+        notify_auxiliary_access_updated(ctx, peer_node_id, fab_idx);
     }
 
     /// Add the invoked endpoint to `group_id` for the invoking fabric —
